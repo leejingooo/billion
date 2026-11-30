@@ -35,6 +35,25 @@ for(const type of ["mubaeMulti","mubaeSingle"]) {
       assert.equal(settle([]), s.T);
     }
   });
+  test(`${type}: 상한에 평단 주문까지 합쳐지면 아래 사다리 체결과 독립적으로 1회분`, () => {
+    const s = { ...state, lastClose: 100 };
+    const orders = e.getOrders(s);
+    const close = 120;
+    const { fb } = e.simulateFills(s, orders, close, false);
+    const [merged] = fb;
+    assert.equal(merged.price, 130);
+    assert.ok(orders.buys.length > 1);
+    assert.ok(merged.qty < Math.floor(orders.info.per / close));
+    const settle = buys => e.applyDay(s, { date: "test", close, filledBuys: buys, filledSells: [] }).ns.T;
+    assert.equal(settle([merged]), s.T + 1);
+    assert.equal(settle([{ ...merged, qty: merged.qty - 1 }]), s.T + 0.5);
+    const starOnly = { ...s, lastClose: 120 };
+    const starOrders = e.getOrders(starOnly);
+    const starClose = starOrders.buys[0].price;
+    assert.ok(starClose > s.avg);
+    const fills = e.simulateFills(starOnly, starOrders, starClose, false);
+    assert.equal(day(starOnly, fills.fb).T, s.T + 0.5);
+  });
   test(`${type}: 9/25 기존 주문가격 보존, 6+사다리1주 → +0.5`,()=>{
     const o=e.getOrders(state);
     assert.equal(o.buys.find(x=>x.label==="").price,154.96);
