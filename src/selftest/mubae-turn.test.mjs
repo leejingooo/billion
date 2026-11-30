@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { firstHalfBuyIncrement } from "../features/mubaeTurn.js";
 import { mergeCappedBuys } from "../features/mubaeBuyCap.js";
 
 const initial = {initialized:true,ticker:"SOXL",split:20,cash:44164.29,shares:15,avg:146.25,T:1,
@@ -9,7 +10,7 @@ const initial = {initialized:true,ticker:"SOXL",split:20,cash:44164.29,shares:15
   closes:[146.25],lastClose:146.25,bigPct:10,history:[]};
 function engine(type) {
   const src=readFileSync(new URL(`../programs/${type}/App.jsx`,import.meta.url),"utf8");
-  const ctx=vm.createContext({ mergeCappedBuys });
+  const ctx=vm.createContext({ mergeCappedBuys, firstHalfBuyIncrement });
   vm.runInContext(src.split("/* ---------------- UI ---------------- */")[0].replace(/^import .*;\n/gm,""),ctx);
   return vm.runInContext("({getOrders,simulateFills,applyDay,buyTurnIncrement})",ctx);
 }
@@ -53,6 +54,32 @@ for(const type of ["mubaeMulti","mubaeSingle"]) {
     assert.ok(starClose > s.avg);
     const fills = e.simulateFills(starOnly, starOrders, starClose, false);
     assert.equal(day(starOnly, fills.fb).T, s.T + 0.5);
+  });
+  test(`${type}: 일반 별지점·평단 전량 체결은 사다리 체결 수와 관계없이 1회분`, () => {
+    const split = type === "mubaeSingle" ? 40 : 20;
+    const s = { ...state, T: split / 5, cash: 539.23 * (split - split / 5), avg: 69.75, lastClose: 70 };
+    const orders = e.getOrders(s);
+    assert.equal(orders.info.uncappedBuys, undefined);
+    const close = 30;
+    const { fb, fs } = e.simulateFills(s, orders, close, false);
+    assert.equal(fs.length, 0);
+    const [star, avg, ...ladders] = fb;
+    assert.match(star.label, /별지점/);
+    assert.equal(avg.label, "평단");
+    assert.equal(ladders.length, 8);
+    const settle = buys => day(s, buys).T - s.T;
+    assert.ok(fb.reduce((sum, o) => sum + o.qty, 0) < Math.floor(orders.info.per / close));
+    assert.equal(settle(fb), 1);
+    assert.equal(settle([star, avg, ladders[0]]), 1);
+    assert.equal(settle([star, avg]), 1);
+    assert.equal(settle([star, ladders[0]]), 0.5);
+    assert.equal(settle([star, { ...avg, qty: avg.qty - 1 }, ladders[0]]), 0.5);
+    assert.equal(settle([avg, ladders[0]]), 0.5);
+    // 별지점만 상한에 걸려도 별도 평단 LOC까지 모두 체결되면 1회분.
+    const capped = e.getOrders({ ...s, lastClose: 55 });
+    assert.ok(capped.info.uncappedBuys);
+    const cappedFills = e.simulateFills(s, capped, close, false).fb;
+    assert.equal(day({ ...s, lastClose: 55 }, cappedFills).T - s.T, 1);
   });
   test(`${type}: 9/25 기존 주문가격 보존, 6+사다리1주 → +0.5`,()=>{
     const o=e.getOrders(state);
