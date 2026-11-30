@@ -31,6 +31,13 @@ test("실제 React/Vite: 정상 체결과 부분체결을 확인창 없이 자�
       await act(async()=>button("이 내용으로 하루 확정").props.onClick());
       assert.equal(saved.T,1.5);
       assert.equal(saved.history.at(-1).prevSnapshot.T,1);
+      await act(async()=>button("② 장 마감 입력").props.onClick());
+      const nextClose = tree.root.findByProps({placeholder:"예: 26.85"});
+      await act(async()=>nextClose.props.onChange({target:{value:"80"}}));
+      assert.ok(text(tree.root).includes("T+1"));
+      await act(async()=>button("이 내용으로 하루 확정").props.onClick());
+      assert.equal(saved.T, 2.5);
+      assert.equal(saved.history.at(-1).after.T, 2.5);
       await act(async()=>tree.unmount()); tree=null;
     }
   } finally {if(tree) await act(async()=>tree.unmount());await server.close();delete globalThis.window;}
