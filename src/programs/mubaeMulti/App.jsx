@@ -253,7 +253,12 @@ function applyDay(s, { date, close, filledBuys, filledSells, revStarOverride }) 
     if (buyQty > 0) {
       if (s.shares === 0) { T = 1; events.push("첫 매수 체결 → T=1"); }
       else if (s.T < c.half) {
-        const fullQty = Math.floor(getOrders(s).info.per / close + 1e-9);
+        const orders = getOrders(s);
+        const mergedOrder = orders.info.uncappedBuys && orders.buys.length === 1
+          ? orders.buys[0] : null;
+        const closeQty = Math.floor(orders.info.per / close + 1e-9);
+        const fullQty = mergedOrder && close <= mergedOrder.price
+          ? Math.min(closeQty, mergedOrder.qty) : closeQty;
         const inc = buyQty >= Math.max(1, fullQty) ? 1 : 0.5;
         const fullBuy = inc === 1;
         T += inc; events.push(`매수 체결 (전반전 ${fullBuy ? "1회분" : "절반분"}) → T+${inc}`);
