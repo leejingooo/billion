@@ -19,6 +19,22 @@ for(const type of ["mubaeMulti","mubaeSingle"]) {
   const fill=(qty,price,label="")=>({qty,fillPrice:price,label,type:"LOC"});
   const day=(s,buys,sells=[])=>e.applyDay(s,{date:"test",close:buys[0]?.fillPrice || 160,
     filledBuys:buys,filledSells:sells}).ns;
+  test(`${type}: +30% 상한으로 전부 합쳐진 주문의 전량·부분·미체결`, () => {
+    const s = { ...state, lastClose: 30 };
+    const orders = e.getOrders(s);
+    assert.ok(orders.info.uncappedBuys.length > 1);
+    assert.equal(orders.buys.length, 1);
+    const [order] = orders.buys;
+    for (const close of [order.price, order.price - 1]) {
+      const { fb, fs } = e.simulateFills(s, orders, close, false);
+      assert.equal(fb[0].qty, order.qty);
+      assert.ok(order.qty < Math.floor(orders.info.per / close));
+      const settle = buys => e.applyDay(s, { date: "test", close, filledBuys: buys, filledSells: fs }).ns.T;
+      assert.equal(settle(fb), s.T + 1);
+      assert.equal(settle([{ ...fb[0], qty: order.qty - 1 }]), s.T + 0.5);
+      assert.equal(settle([]), s.T);
+    }
+  });
   test(`${type}: 9/25 기존 주문가격 보존, 6+사다리1주 → +0.5`,()=>{
     const o=e.getOrders(state);
     assert.equal(o.buys.find(x=>x.label==="").price,154.96);
