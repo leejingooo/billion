@@ -70,6 +70,24 @@ test("실제 앱: T 미리보기/적용/되돌리기 → 14600 독립 전략 →
     assert.ok(copied.includes("기존 SOXL:7 / 기존 SOXL · 추가자금:7"));
     const beforeCopy=copied;rawSet(b.id,key,JSON.stringify({...s,cash:s.cash+1}));
     await click("주문표 복사");assert.equal(copied,beforeCopy);assert.ok(text(tree.root).includes("계좌가 변경됐습니다"));
+    rawSet(a.id,key,JSON.stringify(s));rawSet(b.id,key,JSON.stringify(ns));await click("새로고침");
+    const change=async (el,value)=>act(async()=>el.props.onChange({target:{value,checked:true}}));
+    await change(tree.root.findAllByType("input").filter(i=>i.props.type==="checkbox").at(-1));
+    assert.equal(button("주문표 복사").props.disabled,false);
+    const fields=type=>tree.root.findAllByType("input").filter(i=>i.props.type===type);
+    await change(fields("date")[0],"2026-10-09");
+    await change(fields("number")[0],"170");
+    await change(fields("number")[1],"0");
+    const save="전량 체결 내역 확인 후 일괄 기록";
+    await change(fields("number")[2],"0");assert.equal(button(save).props.disabled,true);
+    const expected=s.shares-Math.floor(s.shares/4)+4;
+    await change(fields("number")[2],String(expected));
+    assert.equal(button(save).props.disabled,false,text(tree.root).slice(-650));
+    await click(save);
+    const after=[a,b].map(x=>JSON.parse(rawGet(x.id,key)));
+    assert.equal(after[0].T,s.T*0.75);assert.equal(after[1].T,1);
+    assert.equal(after[0].shares+after[1].shares,expected);
+    assert.ok(after.every(x=>x.history.at(-1).netted));
   } finally {if(tree) await act(async()=>tree.unmount());await server.close();delete globalThis.window;
     if(navigatorDescriptor) Object.defineProperty(globalThis,"navigator",navigatorDescriptor);else delete globalThis.navigator;}
 });

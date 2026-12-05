@@ -16,6 +16,7 @@ if (!allPass) {
   process.exit(1);
 }
 const regression = spawnSync(process.execPath, ["--test",
+  fileURLToPath(new URL("../selftest/netting.test.mjs", import.meta.url)),
   fileURLToPath(new URL("../selftest/mubae-turn.test.mjs", import.meta.url)),
   fileURLToPath(new URL("../selftest/mubae-turn-ui.test.mjs", import.meta.url)),
   fileURLToPath(new URL("../selftest/operations.test.mjs", import.meta.url)),
