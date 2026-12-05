@@ -623,5 +623,5 @@ function PreviewSummary({ s, fills, close }) {
   );
 }
 
-export { getOrders, buyTurnIncrement };
+export { getOrders, buyTurnIncrement, applyDay };
 

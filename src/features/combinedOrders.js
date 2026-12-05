@@ -3,29 +3,134 @@ export function combineOrders(plans, sameBrokerAccount = false) {
   const groups = new Map();
   for (const plan of plans) {
     if (plan.archived || !plan.selected) continue;
-    if(!["SOXL","TQQQ"].includes(plan.ticker)) throw Error(`${plan.label}: 종목을 확인하세요.`);
+    if (!["SOXL", "TQQQ"].includes(plan.ticker))
+      throw Error(`${plan.label}: 종목을 확인하세요.`);
     for (const [index, order] of plan.orders.entries()) {
-      if (!(Number.isInteger(order.qty) && order.qty > 0) || !["buy", "sell"].includes(order.side)
-        || !["LOC", "LIMIT", "MOC"].includes(order.type)
-        || (order.type !== "MOC" && !(Number.isFinite(order.price) && order.price > 0))) {
+      if (
+        !(Number.isInteger(order.qty) && order.qty > 0) ||
+        !["buy", "sell"].includes(order.side) ||
+        !["LOC", "LIMIT", "MOC"].includes(order.type) ||
+        (order.type !== "MOC" &&
+          !(Number.isFinite(order.price) && order.price > 0))
+      ) {
         throw new Error(`${plan.label}: 유효하지 않은 주문입니다.`);
       }
-      const session = order.session || (order.type === "LIMIT" ? "프리·본·애프터" : "본장 종가");
-      const key = JSON.stringify([sameBrokerAccount ? "shared" : plan.id, plan.ticker, order.side, order.type, order.price, session]);
-      if (!groups.has(key)) groups.set(key, {key, ticker: plan.ticker, side: order.side,
-        type: order.type, price: order.price, session, qty: 0, allocations: [], conflict: false});
+      const session =
+        order.session ||
+        (order.type === "LIMIT" ? "프리·본·애프터" : "본장 종가");
+      const key = JSON.stringify([
+        sameBrokerAccount ? "shared" : plan.id,
+        plan.ticker,
+        order.side,
+        order.type,
+        order.price,
+        session,
+      ]);
+      if (!groups.has(key))
+        groups.set(key, {
+          key,
+          ticker: plan.ticker,
+          side: order.side,
+          type: order.type,
+          price: order.price,
+          session,
+          qty: 0,
+          allocations: [],
+          conflict: false,
+        });
       const row = groups.get(key);
       row.qty += order.qty;
-      if(!Number.isSafeInteger(row.qty)) throw Error("합산 수량 범위를 초과했습니다.");
-      row.allocations.push({accountId: plan.id, label: plan.label, qty: order.qty, orderIndex: index, orderLabel: order.label || "사다리"});
+      if (!Number.isSafeInteger(row.qty))
+        throw Error("합산 수량 범위를 초과했습니다.");
+      row.allocations.push({
+        accountId: plan.id,
+        label: plan.label,
+        qty: order.qty,
+        orderIndex: index,
+        orderLabel: order.label || "사다리",
+      });
     }
   }
   const rows = [...groups.values()];
-  if (sameBrokerAccount) for (const buy of rows.filter(o => o.side === "buy")) {
-    for (const sell of rows.filter(o => o.side === "sell" && o.ticker === buy.ticker)) {
-      // LIMIT는 장중 체결도 가능하므로 겹침은 보수적 경고이며 체결 예측이 아니다.
-      if (buy.type === "MOC" || sell.type === "MOC" || buy.price >= sell.price) buy.conflict = sell.conflict = true;
+  if (sameBrokerAccount)
+    for (const buy of rows.filter((o) => o.side === "buy")) {
+      for (const sell of rows.filter(
+        (o) => o.side === "sell" && o.ticker === buy.ticker,
+      )) {
+        // LIMIT는 장중 체결도 가능하므로 겹침은 보수적 경고이며 체결 예측이 아니다.
+        if (
+          buy.type === "MOC" ||
+          sell.type === "MOC" ||
+          buy.price >= sell.price
+        )
+          buy.conflict = sell.conflict = true;
+      }
     }
+  return rows.sort(
+    (a, b) =>
+      a.ticker.localeCompare(b.ticker) ||
+      a.side.localeCompare(b.side) ||
+      (b.price ?? 0) - (a.price ?? 0),
+  );
+}
+
+// On a cent grid, signed demand drops at each sell price and one cent
+// above each buy price. Split each drop into its positive and negative legs.
+export function netOrders(plans) {
+  const original = combineOrders(plans, true);
+  if (new Set(plans.map((p) => p.ticker)).size !== 1)
+    throw Error("한 종목씩 선택하세요.");
+  const drops = new Map();
+  let demand = 0;
+  for (const row of original) {
+    if (row.type !== "LOC") continue;
+    const cents = Math.round(row.price * 100);
+    if (
+      row.session !== "본장 종가" ||
+      cents / 100 !== row.price ||
+      !Number.isSafeInteger(cents + 1)
+    )
+      throw Error("본장 1센트 단위 LOC만 지원합니다.");
+    const buy = row.side === "buy";
+    const at = cents + Number(buy);
+    if (buy) demand += row.qty;
+    drops.set(at, (drops.get(at) || 0) + row.qty);
   }
-  return rows.sort((a,b) => a.ticker.localeCompare(b.ticker) || a.side.localeCompare(b.side) || (b.price ?? 0)-(a.price ?? 0));
+  const orders = [];
+  for (const [at, qty] of [...drops].sort(([a], [b]) => a - b)) {
+    const next = demand - qty;
+    if (![demand, next, qty].every(Number.isSafeInteger))
+      throw Error("수량 범위 초과");
+    const buys = Math.max(demand, 0) - Math.max(next, 0);
+    if (buys && at > 1)
+      orders.push({
+        type: "LOC",
+        side: "buy",
+        price: (at - 1) / 100,
+        qty: buys,
+      });
+    if (qty > buys)
+      orders.push({
+        type: "LOC",
+        side: "sell",
+        price: at / 100,
+        qty: qty - buys,
+      });
+    demand = next;
+  }
+  return combineOrders(
+    [
+      ...plans.map((p) => ({
+        ...p,
+        orders: p.orders.filter((o) => o.type !== "LOC"),
+      })),
+      {
+        selected: true,
+        ticker: plans[0].ticker,
+        label: "상계 후 순주문",
+        orders: orders.map((o) => ({ ...o, label: "LOC" })),
+      },
+    ],
+    true,
+  );
 }
