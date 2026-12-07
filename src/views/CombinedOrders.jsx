@@ -55,8 +55,8 @@ export default function CombinedOrders() {
       setMessage("계좌가 변경됐습니다. 새로고침 후 다시 확인하세요.");return;
     }
     const body = rows.map(r => [r.ticker,r.side === "buy" ? "매수" : "매도",r.type,r.price ?? "MOC",r.qty,r.session,
-      netting ? orderNote(r,originals) : r.allocations.map(a=>`${a.label}:${a.qty}`).join(" / ")].join("\t")).join("\n");
-    try { await navigator.clipboard.writeText("종목\t방향\t유형\t가격\t수량\t시간\t비고(LOC는 해당 종가 기준 누계)\n"+body);setMessage("주문표를 복사했습니다. 증권사 주문은 전송하지 않았습니다."); }
+      netting ? orderNote(r) : r.allocations.map(a=>`${a.label}:${a.qty}`).join(" / ")].join("\t")).join("\n");
+    try { await navigator.clipboard.writeText("종목\t방향\t유형\t가격\t수량\t시간\t비고(가상계좌별 수량)\n"+body);setMessage("주문표를 복사했습니다. 증권사 주문은 전송하지 않았습니다."); }
     catch { window.alert("복사하지 못했습니다. 표에서 직접 확인하세요."); }
   };
   return <div className="max-w-5xl mx-auto p-4 text-zinc-100">
@@ -86,9 +86,9 @@ export default function CombinedOrders() {
     {stale && <p className="text-amber-300 my-3">기준일이 없거나 같은 종목의 기준 날짜/종가가 다릅니다. 각 전략의 최신 상태를 확인하기 전 복사를 차단합니다.</p>}
     {conflict && <p className="text-red-300 my-3">매수·매도 가격 구간이 겹칩니다. {netting?"장중 지정가는 상계 대상에서 제외됩니다.":"상계하거나 가격을 바꾸지 않았습니다."} 한 증권계좌에서 그대로 제출하지 말고 충돌 주문을 검토하세요. 일괄 복사는 차단합니다.</p>}
     {errors.map((e,i)=><p key={i} className="text-red-300">{e}</p>)}
-    {netting && rows.length>0 && <p className="text-xs text-zinc-400">LOC 비고는 해당 가격이 종가일 때의 전략별 누계입니다. 주문은 수량 열만 입력하세요.</p>}
+    {netting && rows.length>0 && <p className="text-xs text-zinc-400">비고에는 각 주문에 포함된 가상계좌별 수량만 표시합니다.</p>}
     {rows.length>0 && <div className="overflow-x-auto my-3"><table className="w-full text-sm"><thead><tr>{["종목","방향","유형·시간","가격","수량",netting?"비고":"전략별 주문",...(conflict?["확인"]:[])].map(h=><th className="p-2 text-left" key={h}>{h}</th>)}</tr></thead>
-      <tbody>{rows.map(r=><tr key={r.key} className="border-t border-zinc-800"><td className="p-2">{r.ticker}</td><td className={r.side === "buy" ? "text-red-300" : "text-blue-300"}>{r.side === "buy" ? "매수" : "매도"}</td><td>{r.type}<div className="text-xs">{r.session}</div></td><td>{r.price == null ? "MOC" : `$${r.price.toFixed(2)}`}</td><td>{r.qty}주</td>{netting?<td className="text-xs text-zinc-300 min-w-28">{orderNote(r,originals)}</td>:<td className="text-xs">{r.allocations.map((a,i)=><div key={i}>{a.label}: {a.qty}주 ({a.orderLabel})</div>)}</td>}{conflict&&<td className="text-red-300">{r.conflict ? "충돌" : ""}</td>}</tr>)}</tbody></table></div>}
+      <tbody>{rows.map(r=><tr key={r.key} className="border-t border-zinc-800"><td className="p-2">{r.ticker}</td><td className={r.side === "buy" ? "text-red-300" : "text-blue-300"}>{r.side === "buy" ? "매수" : "매도"}</td><td>{r.type}<div className="text-xs">{r.session}</div></td><td>{r.price == null ? "MOC" : `$${r.price.toFixed(2)}`}</td><td>{r.qty}주</td>{netting?<td className="text-xs text-zinc-300 min-w-28">{orderNote(r)}</td>:<td className="text-xs">{r.allocations.map((a,i)=><div key={i}>{a.label}: {a.qty}주 ({a.orderLabel})</div>)}</td>}{conflict&&<td className="text-red-300">{r.conflict ? "충돌" : ""}</td>}</tr>)}</tbody></table></div>}
     {(!net||netting)&&<button onClick={copy} disabled={!rows.length || conflict || stale || errors.length > 0 || (net && !netting)} className="px-4 py-2 bg-amber-400 text-zinc-950 rounded disabled:opacity-30">주문표 복사</button>}
     <button onClick={()=>refresh(n=>n+1)} className="ml-3 px-4 py-2 border border-zinc-600 rounded">새로고침</button>
     {netting && !conflict && !stale && !errors.length && <NetClose key={JSON.stringify(active.map(p=>[p.id,p.snapshot]))} plans={active} rows={rows} onDone={()=>setMessage("선택한 전략에 장 마감을 기록했습니다. 개별 입력은 필요 없습니다.")}/>}

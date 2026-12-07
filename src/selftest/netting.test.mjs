@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { netOrders, combineOrders, orderNote } from "../features/combinedOrders.js";
+import { netOrders, orderNote } from "../features/combinedOrders.js";
 const plan = (side, price, qty, type = "LOC") => ({
   selected: true,
   ticker: "SOXL",
@@ -32,6 +32,7 @@ test("사다리·동가·다중 주문에서 순수량과 종가 현금흐름 �
     );
     const rows = netOrders(plans);
     assert.ok(rows.every((r) => !r.conflict));
+    for (const r of rows) assert.equal(r.allocations.reduce((n,a)=>n+a.qty,0),r.qty);
     for (let c = 2899; c <= 3101; c++) {
       const net = (orders) =>
         orders.reduce(
@@ -62,16 +63,28 @@ test("장중 지정가 유지, 혼합 종목 거부", () => {
     );
   assert.throws(() => netOrders([p, { ...p, ticker: "TQQQ" }]));
 });
-test("비고는 상계 경계의 원주문 누계와 지정가 배분을 구분한다", () => {
+test("비고는 각 행에 포함된 수량만 표시한다", () => {
   const plans = [
-    plan("sell",30,100), plan("buy",32,30), plan("buy",32,20), plan("sell",40,2,"LIMIT")
+    plan("sell",30,100), plan("buy",32,30), plan("buy",32,20),
+    plan("sell",40,2,"LIMIT"), plan("buy",28,7)
   ].map((p,id)=>({...p,id,label:"무매"+id}));
-  const originals=combineOrders(plans,true);
-  const notes=Object.fromEntries(netOrders(plans).map(r=>[r.price,orderNote(r,originals)]));
-  assert.equal(notes[30],"무매1 매수 30주 · 무매2 매수 20주 · 무매0 매도 100주");
-  assert.equal(notes[32.01],"무매0 매도 100주");
-  assert.equal(notes[29.99],"무매1 매수 30주 · 무매2 매수 20주");
+  const notes=Object.fromEntries(netOrders(plans).map(r=>[r.price,orderNote(r)]));
+  assert.equal(notes[30],"무매0 50주");
+  assert.equal(notes[32.01],"무매0 50주");
+  assert.equal(notes[29.99],"무매1 30주 + 무매2 20주");
+  assert.equal(notes[28],"무매4 7주");
   assert.equal(notes[40],"무매3 2주");
+});
+
+test("상한 통합 시 동일 계좌를 합산하고 MOC 상계분은 제외한다",()=>{
+  const plans=[plan("buy",56,10),plan("buy",54,3),plan("sell",null,4,"MOC")]
+    .map((p,id)=>({...p,id,label:"무매"+id,lastClose:38.2}));
+  plans[0].orders.push(...plan("buy",52,2).orders);
+  const rows=netOrders(plans);
+  assert.equal(orderNote(rows.find(r=>r.price===49.66)),"무매0 8주 + 무매1 3주");
+  assert.equal(orderNote(rows.find(r=>r.price===56.01)),"무매2 4주");
+  plans[2].orders[0].qty=20;
+  assert.equal(orderNote(netOrders(plans).find(r=>r.type==="MOC")),"무매2 5주");
 });
 
 import { closingFills } from "../features/closingFills.js";

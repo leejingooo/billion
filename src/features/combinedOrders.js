@@ -126,11 +126,11 @@ export function netOrders(plans) {
     demand = next;
   }
   const close = plans.find(p=>p.selected&&!p.archived)?.lastClose;
+  const cap = close == null ? Infinity : Math.floor(Math.round(close*100)*130/100)/100;
   if (close != null) {
-    const cap = Math.floor(Math.round(close*100)*130/100)/100;
     for (const o of orders) if (o.side==="buy") o.price=Math.min(o.price,cap);
   }
-  return combineOrders(
+  const rows = combineOrders(
     [
       ...plans.map((p) => ({
         ...p,
@@ -145,26 +145,56 @@ export function netOrders(plans) {
     ],
     true,
   );
+  attachSources(rows, original, cap);
+  return rows;
 }
 
-// At a synthetic threshold, several earlier rows may also fill.
-// Show the original orders at that close, never assign them to just one row.
-export function orderNote(row, originals) {
-  if (row.type === "MOC") return "상계 후 무조건 매도";
-  if (row.type !== "LOC")
-    return row.allocations.map(a => a.label + " " + a.qty + "주").join(" + ");
-  const groups = new Map();
-  for (const o of originals) {
-    if (o.type === "LIMIT" || o.ticker !== row.ticker) continue;
-    if (o.type==="LOC" && (o.side === "buy" ? o.price < row.price : o.price > row.price)) continue;
-    for (const a of o.allocations) {
-      const key = JSON.stringify([a.accountId, o.side]);
-      const group = groups.get(key) ?? {label:a.label, side:o.side, qty:0};
-      group.qty += a.qty;
-      groups.set(key, group);
-    }
+// Match in closing-fill priority order. A matched pair contributes only
+// below the sell threshold (buy) or above the buy threshold (sell).
+function attachSources(rows, original, cap) {
+  const targets = new Map();
+  for (const row of rows) {
+    if (row.type === "LIMIT") continue;
+    row.allocations = [];
+    targets.set(row.side + ":" + row.price, row);
   }
-  return [...groups.values()].map(g =>
-    g.label + (g.side === "buy" ? " 매수 " : " 매도 ") + g.qty + "주"
-  ).join(" · ");
+  function add(side, price, source, qty) {
+    const target = targets.get(side + ":" + (side === "buy" ? Math.min(price, cap) : price));
+    if (!target) throw Error("상계 주문 출처를 확인하세요.");
+    target.allocations.push({ ...source, qty });
+  }
+  const lots = side => original
+    .filter(r => r.side === side && r.type !== "LIMIT")
+    .map(r => ({ price: r.type === "MOC" ? null : r.price, parts: r.allocations }))
+    .sort((a,b) => side === "buy" ? b.price-a.price : a.price-b.price)
+    .flatMap(r => r.parts.map(source => ({ price:r.price, source, left:source.qty })));
+  const buys = lots("buy"), sells = lots("sell");
+  let i = 0, j = 0;
+  while (i < buys.length && j < sells.length) {
+    const b = buys[i], s = sells[j];
+    if (s.price !== null && b.price < s.price) break;
+    const qty = Math.min(b.left, s.left);
+    if (s.price > 0.01) add("buy", (Math.round(s.price*100)-1)/100, b.source, qty);
+    add("sell", (Math.round(b.price*100)+1)/100, s.source, qty);
+    b.left -= qty;
+    s.left -= qty;
+    if (!b.left) i++;
+    if (!s.left) j++;
+  }
+  for (const [side, parts] of [["buy", buys], ["sell", sells]])
+    for (const p of parts) if (p.left) add(side, p.price, p.source, p.left);
+  for (const r of targets.values())
+    if (r.allocations.reduce((n,a) => n+a.qty, 0) !== r.qty)
+      throw Error("상계 주문과 가상계좌별 수량이 일치하지 않습니다.");
+}
+
+export function orderNote(row) {
+  const groups = new Map();
+  for (const a of row.allocations) {
+    const key = a.accountId ?? a.label;
+    const group = groups.get(key) ?? { label:a.label, qty:0 };
+    group.qty += a.qty;
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(g => g.label + " " + g.qty + "주").join(" + ");
 }
