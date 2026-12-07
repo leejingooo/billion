@@ -59,7 +59,7 @@ function starReverse(s, override) {
 function ladder(amt, startK, rungs = 8) {
   const out = [];
   for (let k = startK; k < startK + rungs; k++) {
-    const p = r2(amt / k);
+    const p = Math.floor(amt * 100 / k + 1e-9) / 100;
     if (p > 0) out.push({ price: p, qty: 1, label: "", type: "LOC", side: "buy" });
   }
   return out;
@@ -152,16 +152,11 @@ function getOrders(s, revStarOverride) {
     if (q === 0 && s.shares > 0) notes.push(`보유 ${c.revDiv}주 미만 — 내림 규칙상 정규 매도수량 0주`);
 
     if (s.revFirst) {
-      // 원문: 처음매도 = 무조건 MOC. revDiv 등분이 0이 되는 소량은 잔량 전체를 MOC로 정리
-      const fq = q > 0 ? q : s.shares;
-      if (fq > 0) sells.push({ price: null, qty: fq, label: "처음매도 — MOC 무조건", type: "MOC", side: "sell" });
-      notes.push("소진 첫날: 매수 없음, MOC 매도만" + (q === 0 ? ` (보유<${c.revDiv}주라 잔량 전체 MOC)` : ""));
+      if (q > 0) sells.push({ price: null, qty: q, label: "처음매도 — MOC 무조건", type: "MOC", side: "sell" });
+      notes.push(q ? "소진 첫날: 매수 없음, MOC 매도만" : "소진 첫날: 내림 수량 0주, 주문 없음");
     } else {
       if (star == null) notes.push("⚠ 직전 종가 데이터 부족 — 별지점을 직접 입력하세요");
       if (q > 0 && star != null) sells.push({ price: star, qty: q, label: "리버스 매도 (별지점=5일 종가평균)", type: "LOC", side: "sell" });
-      else if (q === 0 && star != null && s.shares > 0) {
-        sells.push({ price: star, qty: s.shares, label: `리버스 잔량 정리 (보유<${c.revDiv}, 별지점 위 전량)`, type: "LOC", side: "sell" });
-      }
       const amt = s.cash / 4; // 쿼터매수
       info.quarterBuyAmt = amt;
       if (star != null && amt > 0) {
@@ -270,7 +265,7 @@ function applyDay(s, { date, close, filledBuys, filledSells, revStarOverride }) 
 
   // 모드 전환 / 사이클 종료
   let modeMsg = null;
-  if (ns.shares === 0) {
+  if (ns.shares === 0 && s.shares > 0) {
     const cycleProfit = ns.cash - s.cycleStartCash;
     modeMsg = `🎉 사이클 ${s.cycle} 종료 — 손익 ${fmt$(cycleProfit)} (복리로 다음 사이클 시작)`;
     ns.cycle = s.cycle + 1;

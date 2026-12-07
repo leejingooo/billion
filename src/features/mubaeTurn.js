@@ -14,7 +14,7 @@ export function firstHalfBuyIncrement(orders, filledBuys, buyQty, close) {
   if (!plan.some(order => order.label === "평단")) return 0.5;
   const coreOrders = plan.filter(order => order.label !== "");
   const fullyFilled = coreOrders.every(order => {
-    const submitted = merged && order.price >= merged.price ? merged : order;
+    const submitted = merged && filledBuys.some(f => f.label === merged.label) && order.price >= merged.price ? merged : order;
     return filledBuys.some(fill => fill.type === "LOC" && fill.label === submitted.label
       && fill.price === submitted.price && fill.qty >= submitted.qty);
   });

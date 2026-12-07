@@ -83,6 +83,11 @@ export function netOrders(plans) {
   const drops = new Map();
   let demand = 0;
   for (const row of original) {
+    if (row.type === "MOC") {
+      if (row.side !== "sell" || row.session !== "본장 종가") throw Error("본장 MOC 매도만 지원합니다.");
+      demand -= row.qty;
+      continue;
+    }
     if (row.type !== "LOC") continue;
     const cents = Math.round(row.price * 100);
     if (
@@ -97,6 +102,8 @@ export function netOrders(plans) {
     drops.set(at, (drops.get(at) || 0) + row.qty);
   }
   const orders = [];
+  // If even the lowest close needs a sale, only that minimum is unconditional.
+  if (demand < 0) orders.push({type:"MOC",side:"sell",price:null,qty:-demand});
   for (const [at, qty] of [...drops].sort(([a], [b]) => a - b)) {
     const next = demand - qty;
     if (![demand, next, qty].every(Number.isSafeInteger))
@@ -118,11 +125,16 @@ export function netOrders(plans) {
       });
     demand = next;
   }
+  const close = plans.find(p=>p.selected&&!p.archived)?.lastClose;
+  if (close != null) {
+    const cap = Math.floor(Math.round(close*100)*130/100)/100;
+    for (const o of orders) if (o.side==="buy") o.price=Math.min(o.price,cap);
+  }
   return combineOrders(
     [
       ...plans.map((p) => ({
         ...p,
-        orders: p.orders.filter((o) => o.type !== "LOC"),
+        orders: p.orders.filter((o) => o.type === "LIMIT"),
       })),
       {
         selected: true,
@@ -138,12 +150,13 @@ export function netOrders(plans) {
 // At a synthetic threshold, several earlier rows may also fill.
 // Show the original orders at that close, never assign them to just one row.
 export function orderNote(row, originals) {
+  if (row.type === "MOC") return "상계 후 무조건 매도";
   if (row.type !== "LOC")
     return row.allocations.map(a => a.label + " " + a.qty + "주").join(" + ");
   const groups = new Map();
   for (const o of originals) {
-    if (o.type !== "LOC" || o.ticker !== row.ticker) continue;
-    if (o.side === "buy" ? o.price < row.price : o.price > row.price) continue;
+    if (o.type === "LIMIT" || o.ticker !== row.ticker) continue;
+    if (o.type==="LOC" && (o.side === "buy" ? o.price < row.price : o.price > row.price)) continue;
     for (const a of o.allocations) {
       const key = JSON.stringify([a.accountId, o.side]);
       const group = groups.get(key) ?? {label:a.label, side:o.side, qty:0};

@@ -33,7 +33,7 @@ export default function CombinedOrders() {
       if (![s.cash,s.shares,s.avg,s.T,s.lastClose].every(Number.isFinite) || s.cash < 0 || s.shares < 0 || s.lastClose <= 0) throw Error("상태 확인 필요");
       const o = (a.programType === "mubaeSingle" ? singleOrders : multiOrders)(s);
       return {...a, snapshot, selected: selected.includes(a.id), ticker: a.programType === "mubaeSingle" ? "SOXL" : s.ticker,
-        lastClose: s.lastClose, lastDate: s.history?.filter(h=>!h.kind).at(-1)?.date || s.orderPriceDate || "기준일 미확인", orders: [...o.buys,...o.sells], notes: o.notes};
+        lastClose: s.lastClose, lastDate: s.history?.filter(h=>!h.kind).at(-1)?.date || s.orderPriceDate || "기준일 미확인", orders: [...(net ? o.info.uncappedBuys ?? o.buys : o.buys),...o.sells], notes: o.notes};
     } catch (e) { if (selected.includes(a.id)) errors.push(`${a.label}: ${e.message}`); return {...a, selected: selected.includes(a.id), orders: [], error: true}; }
   }).filter(Boolean);
   let rows = [];
@@ -64,7 +64,7 @@ export default function CombinedOrders() {
       <h2 className="text-xl font-bold">{net?"LOC 상계":sameBroker?"동일가 합산":"전략별 주문"}</h2>
       <button className="text-sm text-zinc-400" onClick={()=>choose([])}>선택 해제</button>
     </div>
-    {net && <p className="text-sm text-zinc-300 mb-3">같은 증권계좌에서 같은 시간·유효기간으로 주문할 전략을 선택하세요. 지정가와 MOC는 그대로 유지합니다.</p>}
+    {net && <p className="text-sm text-zinc-300 mb-3">같은 증권계좌에서 같은 시간·유효기간으로 주문할 전략을 선택하세요. MOC 매도도 종가 상계합니다. 장중 지정가는 별도입니다.</p>}
     {net && ["SOXL","TQQQ"].map(t=>{
       const group=plans.filter(p=>p.ticker===t&&!p.error);
       return group.length>=2 && <button key={t} className="w-full rounded-lg bg-amber-400 text-zinc-950 font-bold py-3 mb-3" onClick={()=>choose(group.map(p=>p.id))}>{t} 전체 상계 ({group.length}개)</button>;
@@ -80,10 +80,11 @@ export default function CombinedOrders() {
     {!net && <button className="text-amber-300 mb-3" onClick={()=>choose(selected,"net")}>LOC 상계로 돌아가기</button>}
     {net&&!netting&&<p>같은 종목의 전략을 2개 이상 선택하면 상계표가 표시됩니다.</p>}
     {netting&&!stale&&!errors.length&&<h3 className="font-bold text-amber-300 mb-2">{active[0].ticker} · {active.length}개 전략 상계 후 주문표</h3>}
+    {netting && originals.some(r=>r.type==="LOC"&&r.side==="buy"&&r.price>Math.floor(Math.round(active[0].lastClose*100)*130/100)/100)&&<p className="text-amber-300 text-xs">종가 상계 후 순매수에만 +30% 상한을 적용합니다. 상한 초과 시 장 마감에서 미체결을 확인하세요. 매도 주문 가능 가격은 증권사에서 확인하세요.</p>}
     {netting && <details className="text-sm mb-3"><summary>상계 전 원주문 보기 (주문용 아님)</summary>{originals.map(r=><p key={r.key}>{r.type} {r.side==="buy"?"매수":"매도"} {r.price} · {r.allocations.map(a=>a.label+" "+a.qty+"주").join(" / ")}</p>)}</details>}
     {active.flatMap(p=>p.notes.map((n,i)=><p className="text-xs text-amber-300" key={`${p.id}:${i}`}>{p.label}: {n}</p>))}
     {stale && <p className="text-amber-300 my-3">기준일이 없거나 같은 종목의 기준 날짜/종가가 다릅니다. 각 전략의 최신 상태를 확인하기 전 복사를 차단합니다.</p>}
-    {conflict && <p className="text-red-300 my-3">매수·매도 가격 구간이 겹칩니다. {netting?"지정가 또는 MOC는 상계 대상에서 제외됩니다.":"상계하거나 가격을 바꾸지 않았습니다."} 한 증권계좌에서 그대로 제출하지 말고 충돌 주문을 검토하세요. 일괄 복사는 차단합니다.</p>}
+    {conflict && <p className="text-red-300 my-3">매수·매도 가격 구간이 겹칩니다. {netting?"장중 지정가는 상계 대상에서 제외됩니다.":"상계하거나 가격을 바꾸지 않았습니다."} 한 증권계좌에서 그대로 제출하지 말고 충돌 주문을 검토하세요. 일괄 복사는 차단합니다.</p>}
     {errors.map((e,i)=><p key={i} className="text-red-300">{e}</p>)}
     {netting && rows.length>0 && <p className="text-xs text-zinc-400">LOC 비고는 해당 가격이 종가일 때의 전략별 누계입니다. 주문은 수량 열만 입력하세요.</p>}
     {rows.length>0 && <div className="overflow-x-auto my-3"><table className="w-full text-sm"><thead><tr>{["종목","방향","유형·시간","가격","수량",netting?"비고":"전략별 주문",...(conflict?["확인"]:[])].map(h=><th className="p-2 text-left" key={h}>{h}</th>)}</tr></thead>
