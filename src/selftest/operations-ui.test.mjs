@@ -77,9 +77,8 @@ test("실제 앱: T 미리보기/적용/되돌리기 → 14600 독립 전략 →
     await change(fields("number")[0],"170");
     await change(fields("number")[1],"0");
     const save="전량 체결 내역 확인 후 일괄 기록";
-    await change(fields("number")[2],"0");assert.equal(button(save).props.disabled,true);
+    assert.equal(fields("number").length,2); // 종가, 지정가 체결가만 입력
     const expected=s.shares-Math.floor(s.shares/4)+4;
-    await change(fields("number")[2],String(expected));
     assert.equal(button(save).props.disabled,false,text(tree.root).slice(-650));
     await click(save);
     const after=[a,b].map(x=>JSON.parse(rawGet(x.id,key)));

@@ -94,7 +94,7 @@ for(const type of ["mubaeMulti","mubaeSingle"]) {
   test(`${type}: 9/30 7+사다리1주 → +0.5`,()=>{
     const s={...state,T:3.5,shares:45,avg:145.66333333333336,cash:39803.19,lastClose:142.29};
     if(type==="mubaeSingle") s.cash*=36.5/16.5;
-    assert.equal(e.getOrders(s).buys.find(o=>o.label==="").price,150.77);
+    assert.equal(e.getOrders(s).buys.find(o=>o.label==="").price,150.76);
     assert.equal(day(s,[fill(7,147,"별지점"),fill(1,147)]).T,4);
   });
   test(`${type}: 체결 라벨 아닌 수량으로 판정`,()=>{
@@ -143,4 +143,49 @@ test("멀티: TQQQ/SOXL ×20/40 전반전 수량 판정",()=>{
     const s={...initial,ticker,split,T:2,cash:2000*(split-2),avg:100};
     for(const [qty,inc] of [[10,.5],[20,1]]) assert.equal(e.buyTurnIncrement(s,[{qty,fillPrice:100,label:""}]),inc);
   }
+});
+
+for(const type of ["mubaeSingle","mubaeMulti"]){
+ const e=engine(type);
+ test(type+" 원문 후반전·리버스 사다리 센트 내림 및 소량 매도",()=>{
+  const split=type==="mubaeSingle"?40:20;
+  const s={...initial,split,T:split*.6,avg:59.55/.96,cash:568.50*split*.4,lastClose:60};
+  assert.deepEqual(Array.from(e.getOrders(s).buys,o=>o.price),[59.54,56.85,51.68,47.37,43.73,40.60,37.90,35.53,33.44]);
+  const reverse={...s,mode:"reverse",closes:Array(5).fill(48.62),shares:split/2-1,cash:544.47*4};
+  assert.deepEqual(Array.from(e.getOrders(reverse).buys,o=>o.price),[48.61,45.37,41.88,38.89,36.29,34.02,32.02,30.24,28.65]);
+  for(const revFirst of [true,false]){
+   assert.equal(e.getOrders({...reverse,revFirst}).sells.length,0);
+   assert.equal(e.getOrders({...reverse,revFirst,shares:split/2}).sells[0].qty,1);
+  }
+  const empty={...s,T:0,shares:0,avg:0};
+  assert.equal(e.applyDay(empty,{date:"test",close:90,filledBuys:[],filledSells:[]}).ns.cycle,empty.cycle);
+ });
+}
+
+test("SOXL 3전략 · +30% 매수 상한을 넘은 종가도 내부 상계 후 원주문 T와 현금 보존",async()=>{
+ const {netOrders}=await import("../features/combinedOrders.js");
+ const {closingFills}=await import("../features/closingFills.js");
+ const e=engine("mubaeMulti");
+ const plans=[[461,66.21,14.673,7221.53],[162,56.92,13.378,3489.53],[423,42.20,7.938,28109.52]].map(([shares,avg,T,cash],id)=>{
+  const s={...initial,shares,avg,T,cash,lastClose:38.20,closes:Array(5).fill(42.64),mode:id?"general":"reverse"};
+  const o=e.getOrders(s),buys=o.info.uncappedBuys??o.buys;
+  return {id,s,selected:true,ticker:s.ticker,lastClose:s.lastClose,orders:[...buys,...o.sells],raw:{buys,sells:o.sells}};
+ });
+ const rows=netOrders(plans);
+ for(const close of [38.2,42.63,42.64,43,43.95,49.66,49.67,50,53.06,53.07]){
+  const r=closingFills(plans,rows,close);
+  if(close===50)assert.equal(r.delta,-141);
+  if(close===43)assert.equal(r.delta,-8);
+  let cash=0;
+  for(const p of plans){
+   const {fb,fs}=e.simulateFills(p.s,p.raw,close,false);
+   const fills=r.fills.get(p.id);
+   const day=(filledBuys,filledSells)=>e.applyDay(p.s,{date:"test",close,filledBuys,filledSells}).ns;
+   const actual=day(fills.filter(o=>o.side==="buy"),fills.filter(o=>o.side==="sell"));
+   const expected=day(fb,fs);
+   for(const k of ["T","cash","shares","avg","mode","cycle"])assert.equal(actual[k],expected[k]);
+   cash+=actual.cash-p.s.cash;
+  }
+  assert.ok(Math.abs(cash+r.delta*close)<1e-6);
+ }
 });
