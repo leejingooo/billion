@@ -134,3 +134,24 @@ export function netOrders(plans) {
     true,
   );
 }
+
+// At a synthetic threshold, several earlier rows may also fill.
+// Show the original orders at that close, never assign them to just one row.
+export function orderNote(row, originals) {
+  if (row.type !== "LOC")
+    return row.allocations.map(a => a.label + " " + a.qty + "주").join(" + ");
+  const groups = new Map();
+  for (const o of originals) {
+    if (o.type !== "LOC" || o.ticker !== row.ticker) continue;
+    if (o.side === "buy" ? o.price < row.price : o.price > row.price) continue;
+    for (const a of o.allocations) {
+      const key = JSON.stringify([a.accountId, o.side]);
+      const group = groups.get(key) ?? {label:a.label, side:o.side, qty:0};
+      group.qty += a.qty;
+      groups.set(key, group);
+    }
+  }
+  return [...groups.values()].map(g =>
+    g.label + (g.side === "buy" ? " 매수 " : " 매도 ") + g.qty + "주"
+  ).join(" · ");
+}
