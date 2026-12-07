@@ -51,12 +51,10 @@ test("실제 앱: T 미리보기/적용/되돌리기 → 14600 독립 전략 →
     assert.equal(ns.cash,14600);assert.equal(ns.T,0);assert.equal(ns.shares,0);
     assert.deepEqual(JSON.parse(rawGet(a.id,key)),s);
     await click("통합 주문");
-    let checks=tree.root.findAllByType("input").filter(i=>i.props.type==="checkbox");
-    await act(async()=>checks[0].props.onChange({target:{checked:true}}));
-    checks=tree.root.findAllByType("input").filter(i=>i.props.type==="checkbox");
-    await act(async()=>checks[1].props.onChange({target:{checked:true}}));
-    checks=tree.root.findAllByType("input").filter(i=>i.props.type==="checkbox");
-    await act(async()=>checks.at(-1).props.onChange({target:{checked:true}}));
+    await click("SOXL 전체 상계 (2개)");
+    assert.ok(text(tree.root).includes("2개 전략 상계 후 주문표"));
+    assert.equal(button("주문표 복사").props.disabled,false);
+    await click("동일가 합산");
     assert.ok(text(tree.root).includes("매수·매도 가격 구간이 겹칩니다"));
     assert.equal(button("주문표 복사").props.disabled,true);
     assert.ok(text(tree.root).includes("기존 SOXL:"));assert.ok(text(tree.root).includes("기존 SOXL · 추가자금:"));
@@ -72,7 +70,7 @@ test("실제 앱: T 미리보기/적용/되돌리기 → 14600 독립 전략 →
     await click("주문표 복사");assert.equal(copied,beforeCopy);assert.ok(text(tree.root).includes("계좌가 변경됐습니다"));
     rawSet(a.id,key,JSON.stringify(s));rawSet(b.id,key,JSON.stringify(ns));await click("새로고침");
     const change=async (el,value)=>act(async()=>el.props.onChange({target:{value,checked:true}}));
-    await change(tree.root.findAllByType("input").filter(i=>i.props.type==="checkbox").at(-1));
+    await click("LOC 상계로 돌아가기");
     assert.equal(button("주문표 복사").props.disabled,false);
     const fields=type=>tree.root.findAllByType("input").filter(i=>i.props.type===type);
     await change(fields("date")[0],"2026-10-09");
