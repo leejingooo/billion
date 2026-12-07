@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { netOrders } from "../features/combinedOrders.js";
+import { netOrders, combineOrders, orderNote } from "../features/combinedOrders.js";
 const plan = (side, price, qty, type = "LOC") => ({
   selected: true,
   ticker: "SOXL",
@@ -61,4 +61,15 @@ test("장중 지정가와 MOC 유지, 혼합 종목 거부", () => {
       ),
     );
   assert.throws(() => netOrders([p, { ...p, ticker: "TQQQ" }]));
+});
+test("비고는 상계 경계의 원주문 누계와 지정가 배분을 구분한다", () => {
+  const plans = [
+    plan("sell",30,100), plan("buy",32,30), plan("buy",32,20), plan("sell",40,2,"LIMIT")
+  ].map((p,id)=>({...p,id,label:"무매"+id}));
+  const originals=combineOrders(plans,true);
+  const notes=Object.fromEntries(netOrders(plans).map(r=>[r.price,orderNote(r,originals)]));
+  assert.equal(notes[30],"무매1 매수 30주 · 무매2 매수 20주 · 무매0 매도 100주");
+  assert.equal(notes[32.01],"무매0 매도 100주");
+  assert.equal(notes[29.99],"무매1 매수 30주 · 무매2 매수 20주");
+  assert.equal(notes[40],"무매3 2주");
 });
